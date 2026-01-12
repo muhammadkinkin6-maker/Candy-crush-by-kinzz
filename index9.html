@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Candy Match Adventure</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        :root {
+            --bg-color: #fce7f3;
+            --grid-bg: #fbcfe8;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            touch-action: none;
+        }
+
+        .grid-container {
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            grid-template-rows: repeat(8, 1fr);
+            gap: 4px;
+            background-color: var(--grid-bg);
+            padding: 8px;
+            border-radius: 12px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1);
+            aspect-ratio: 1 / 1;
+            width: 100%;
+            max-width: 500px;
+            margin: 0 auto;
+        }
+
+        .candy {
+            width: 100%;
+            height: 100%;
+            border-radius: 8px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 2rem;
+            transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            user-select: none;
+        }
+
+        .candy:active {
+            transform: scale(0.9);
+        }
+
+        .candy.dragging {
+            opacity: 0.5;
+            transform: scale(1.1);
+        }
+
+        /* Animasi saat menghilang */
+        @keyframes pop {
+            0% { transform: scale(1); opacity: 1; }
+            100% { transform: scale(0); opacity: 0; }
+        }
+
+        .pop-out {
+            animation: pop 0.3s forwards;
+        }
+
+        /* Responsif untuk Mobile */
+        @media (max-width: 480px) {
+            .candy { font-size: 1.5rem; }
+            .grid-container { gap: 2px; padding: 4px; }
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center min-h-screen p-4">
+
+    <div class="text-center mb-6">
+        <h1 class="text-4xl font-bold text-pink-600 mb-2">Candy Match</h1>
+        <div class="bg-white px-6 py-2 rounded-full shadow-md inline-block">
+            <span class="text-lg font-semibold text-gray-700">Skor: </span>
+            <span id="score" class="text-2xl font-bold text-pink-500">0</span>
+        </div>
+    </div>
+
+    <div id="grid" class="grid-container">
+        <!-- Candy akan digenerate via JS -->
+    </div>
+
+    <div class="mt-8 flex gap-4">
+        <button id="reset-btn" class="bg-pink-500 hover:bg-pink-600 text-white font-bold py-2 px-6 rounded-lg transition-colors shadow-lg">
+            Ulangi Game
+        </button>
+    </div>
+
+    <div class="mt-6 text-gray-500 text-sm text-center max-w-xs">
+        Tarik (drag) permen ke atas, bawah, kiri, atau kanan untuk mencocokkan 3 atau lebih!
+    </div>
+
+    <script>
+        const grid = document.getElementById('grid');
+        const scoreDisplay = document.getElementById('score');
+        const width = 8;
+        const candyColors = [
+            '🍎', // Merah
+            '🍊', // Oranye
+            '🍋', // Kuning
+            '🍇', // Ungu
+            '🫐', // Biru
+            '🥝'  // Hijau
+        ];
+        
+        let squares = [];
+        let score = 0;
+
+        // State untuk drag and drop
+        let colorBeingDragged;
+        let colorBeingReplaced;
+        let squareIdBeingDragged;
+        let squareIdBeingReplaced;
+
+        // Buat Papan Permainan
+        function createBoard() {
+            grid.innerHTML = '';
+            squares = [];
+            for (let i = 0; i < width * width; i++) {
+                const square = document.createElement('div');
+                square.setAttribute('draggable', true);
+                square.setAttribute('id', i);
+                square.classList.add('candy');
+                
+                let randomColor = Math.floor(Math.random() * candyColors.length);
+                square.innerHTML = candyColors[randomColor];
+                
+                // Event Listeners
+                square.addEventListener('dragstart', dragStart);
+                square.addEventListener('dragend', dragEnd);
+                square.addEventListener('dragover', dragOver);
+                square.addEventListener('dragenter', dragEnter);
+                square.addEventListener('dragleave', dragLeave);
+                square.addEventListener('drop', dragDrop);
+
+                // Touch support (Simple)
+                square.addEventListener('touchstart', handleTouchStart, {passive: false});
+                square.addEventListener('touchend', handleTouchEnd, {passive: false});
+
+                grid.appendChild(square);
+                squares.push(square);
+            }
+            
+            // Check awal agar tidak ada match saat mulai
+            checkAndFill();
+        }
+
+        // Drag Functions
+        function dragStart() {
+            colorBeingDragged = this.innerHTML;
+            squareIdBeingDragged = parseInt(this.id);
+            this.classList.add('dragging');
+        }
+
+        function dragOver(e) { e.preventDefault(); }
+        function dragEnter(e) { e.preventDefault(); }
+        function dragLeave() {}
+
+        function dragDrop() {
+            colorBeingReplaced = this.innerHTML;
+            squareIdBeingReplaced = parseInt(this.id);
+        }
+
+        function dragEnd() {
+            this.classList.remove('dragging');
+            
+            // Tentukan langkah yang valid (hanya 1 kotak jaraknya)
+            let validMoves = [
+                squareIdBeingDragged - 1,
+                squareIdBeingDragged - width,
+                squareIdBeingDragged + 1,
+                squareIdBeingDragged + width
+            ];
+
+            let validMove = validMoves.includes(squareIdBeingReplaced);
+
+            if (squareIdBeingReplaced !== undefined && validMove) {
+                // Tukar sementara
+                squares[squareIdBeingReplaced].innerHTML = colorBeingDragged;
+                squares[squareIdBeingDragged].innerHTML = colorBeingReplaced;
+
+                // Cek apakah menghasilkan kecocokan
+                let hasMatch = checkRowForThree() || checkColumnForThree();
+                
+                if (!hasMatch) {
+                    // Jika tidak ada match, kembalikan posisi
+                    squares[squareIdBeingReplaced].innerHTML = colorBeingReplaced;
+                    squares[squareIdBeingDragged].innerHTML = colorBeingDragged;
+                } else {
+                    // Jika ada match, biarkan dan proses hancur
+                    processMatches();
+                }
+            }
+        }
+
+        // Touch Support Logic (Mobile)
+        let touchStartX, touchStartY;
+        function handleTouchStart(e) {
+            touchStartX = e.touches[0].clientX;
+            touchStartY = e.touches[0].clientY;
+            squareIdBeingDragged = parseInt(this.id);
+            colorBeingDragged = this.innerHTML;
+        }
+
+        function handleTouchEnd(e) {
+            let touchEndX = e.changedTouches[0].clientX;
+            let touchEndY = e.changedTouches[0].clientY;
+            
+            let dx = touchEndX - touchStartX;
+            let dy = touchEndY - touchStartY;
+            
+            let targetId = squareIdBeingDragged;
+
+            if (Math.abs(dx) > Math.abs(dy)) {
+                if (dx > 30) targetId += 1; // Kanan
+                else if (dx < -30) targetId -= 1; // Kiri
+            } else {
+                if (dy > 30) targetId += width; // Bawah
+                else if (dy < -30) targetId -= width; // Atas
+            }
+
+            if (targetId >= 0 && targetId < width * width) {
+                squareIdBeingReplaced = targetId;
+                colorBeingReplaced = squares[targetId].innerHTML;
+                dragEnd.call(squares[squareIdBeingDragged]);
+            }
+        }
+
+        // Matching Logic
+        function checkRowForThree() {
+            let found = false;
+            for (let i = 0; i < 64; i++) {
+                let rowOfThree = [i, i + 1, i + 2];
+                let decidedColor = squares[i].innerHTML;
+                let isBlank = squares[i].innerHTML === '';
+
+                const notValid = [6, 7, 14, 15, 22, 23, 30, 31, 38, 39, 46, 47, 54, 55, 62, 63];
+                if (notValid.includes(i)) continue;
+
+                if (rowOfThree.every(index => squares[index].innerHTML === decidedColor && !isBlank)) {
+                    found = true;
+                    rowOfThree.forEach(index => {
+                        squares[index].setAttribute('data-matched', 'true');
+                    });
+                }
+            }
+            return found;
+        }
+
+        function checkColumnForThree() {
+            let found = false;
+            for (let i = 0; i < 48; i++) {
+                let columnOfThree = [i, i + width, i + width * 2];
+                let decidedColor = squares[i].innerHTML;
+                let isBlank = squares[i].innerHTML === '';
+
+                if (columnOfThree.every(index => squares[index].innerHTML === decidedColor && !isBlank)) {
+                    found = true;
+                    columnOfThree.forEach(index => {
+                        squares[index].setAttribute('data-matched', 'true');
+                    });
+                }
+            }
+            return found;
+        }
+
+        function processMatches() {
+            let matchedAny = false;
+            checkRowForThree();
+            checkColumnForThree();
+
+            squares.forEach(square => {
+                if (square.getAttribute('data-matched') === 'true') {
+                    square.innerHTML = '';
+                    square.removeAttribute('data-matched');
+                    score += 10;
+                    matchedAny = true;
+                }
+            });
+
+            if (matchedAny) {
+                scoreDisplay.innerHTML = score;
+                setTimeout(() => {
+                    moveDown();
+                }, 200);
+            }
+        }
+
+        function moveDown() {
+            for (let i = 0; i < 56; i++) {
+                if (squares[i + width].innerHTML === '') {
+                    squares[i + width].innerHTML = squares[i].innerHTML;
+                    squares[i].innerHTML = '';
+                }
+            }
+            
+            // Isi baris paling atas yang kosong
+            for (let i = 0; i < width; i++) {
+                if (squares[i].innerHTML === '') {
+                    let randomColor = Math.floor(Math.random() * candyColors.length);
+                    squares[i].innerHTML = candyColors[randomColor];
+                }
+            }
+
+            // Jika masih ada yang kosong atau ada match baru setelah turun
+            if (squares.some(s => s.innerHTML === '')) {
+                setTimeout(moveDown, 100);
+            } else {
+                if (checkRowForThree() || checkColumnForThree()) {
+                    setTimeout(processMatches, 200);
+                }
+            }
+        }
+
+        function checkAndFill() {
+            while (checkRowForThree() || checkColumnForThree()) {
+                squares.forEach(s => {
+                    if (s.getAttribute('data-matched') === 'true') {
+                        s.innerHTML = candyColors[Math.floor(Math.random() * candyColors.length)];
+                        s.removeAttribute('data-matched');
+                    }
+                });
+            }
+            score = 0;
+            scoreDisplay.innerHTML = score;
+        }
+
+        document.getElementById('reset-btn').addEventListener('click', createBoard);
+
+        window.onload = createBoard;
+    </script>
+</body>
+</html>
